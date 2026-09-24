@@ -15,6 +15,7 @@ import {
   iconUrl,
   loadFarmingData,
   remainingMaterials,
+  talentBonus,
   weaponRemaining,
   DEFAULT_TARGETS,
   type FarmingData,
@@ -534,6 +535,12 @@ export function CharacterDetailModal({
   /* ---------- Material math ---------- */
   const farmingCharacter =
     farmingData && detail ? findFarmingCharacter(farmingData, detail.name) : null;
+  // Constellation +3 talent boosts (C3/C5) — free, capped at 13 in-game.
+  const consBonus = talentBonus(
+    farmingCharacter?.talentBoosts,
+    current.constellation,
+  );
+  const hasTalentBoost = consBonus.skill > 0 || consBonus.burst > 0;
   const remaining: RemainingItem[] | null =
     detail && farmingData && farmingCharacter && combatTalents
       ? remainingMaterials(
@@ -1465,6 +1472,22 @@ export function CharacterDetailModal({
                               }
                               format={(value) => `Lv ${value}`}
                             />
+                            {hasTalentBoost &&
+                              (consBonus[key] > 0 ? (
+                                <span className="talent-effective">
+                                  = Lv {current[key] + consBonus[key]} in-game
+                                  <span className="talent-boost-badge">
+                                    +{consBonus[key]}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span
+                                  className="talent-effective"
+                                  aria-hidden="true"
+                                >
+                                  &nbsp;
+                                </span>
+                              ))}
                             <span className="cd-cap">TARGET</span>
                             <Stepper
                               value={targets[key]}
@@ -1480,6 +1503,15 @@ export function CharacterDetailModal({
                     {effectiveGuide?.talentNote && (
                       <p className="guide-footnote">
                         {effectiveGuide.talentNote}
+                      </p>
+                    )}
+                    {hasTalentBoost && (
+                      <p className="guide-footnote">
+                        C3/C5 add <b>+3</b> to a talent for free (no materials) —
+                        that&apos;s the in-game level, capped at 13. A few
+                        teammates (e.g. Tartaglia) can push a talent to 15 while
+                        they&apos;re in your party; that&apos;s situational and
+                        needs no farming.
                       </p>
                     )}
                   </div>

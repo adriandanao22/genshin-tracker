@@ -4230,6 +4230,28 @@ small.gear-follow-item {
 .talent-col .cd-cap {
   text-align: center;
 }
+.talent-effective {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--gold-trim-bright);
+  font-variant-numeric: tabular-nums;
+}
+.talent-boost-badge {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 5px;
+  height: 15px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--gold-trim) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold-trim) 45%, transparent);
+  color: var(--gold-trim-bright);
+  font-size: 9px;
+  font-weight: 700;
+}
 .rec-line {
   display: flex;
   gap: 10px;

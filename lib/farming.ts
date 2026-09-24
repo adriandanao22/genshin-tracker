@@ -27,7 +27,23 @@ export type FarmingCharacter = {
   gem: string | null;
   talentCosts: Record<string, CostItem[]>;
   ascensionCosts: Record<string, CostItem[]>;
+  /** Which combat talent C3 / C5 boost by +3 (Genshin only boosts skill/burst). */
+  talentBoosts?: { c3: "skill" | "burst" | null; c5: "skill" | "burst" | null };
 };
+
+/** Constellation talent bonus per talent, given the activated constellation count.
+ *  C3 adds +3 to one of skill/burst, C5 to the other; Normal Attack is never
+ *  boosted. The +3 is free (no materials) and caps a talent's in-game level at 13. */
+export function talentBonus(
+  boosts: FarmingCharacter["talentBoosts"] | undefined,
+  constellation: number,
+): { normal: number; skill: number; burst: number } {
+  const bonus = { normal: 0, skill: 0, burst: 0 };
+  if (!boosts) return bonus;
+  if (constellation >= 3 && boosts.c3) bonus[boosts.c3] += 3;
+  if (constellation >= 5 && boosts.c5) bonus[boosts.c5] += 3;
+  return bonus;
+}
 
 export type MaterialMeta = {
   kind: string;

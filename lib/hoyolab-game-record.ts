@@ -1,6 +1,18 @@
 import { createHash, randomInt } from "node:crypto";
 import { serverByRegion } from "@/lib/hoyolab-auth";
 import type { HoyoLabSession } from "@/lib/hoyolab-session";
+import {
+  findFarmingCharacter,
+  talentBonus,
+  type FarmingData,
+} from "@/lib/farming";
+import farmingJson from "@/public/gamedata/farming.json";
+
+// HoYoLAB reports the in-game (constellation-boosted) talent levels, so a C6
+// Sucrose's Burst comes back as 11 (base 8 + 3). We store the BASE level (what
+// you actually leveled with materials, ≤10) — Enka already returns base — so the
+// UI can add the +3 back consistently. See lib/farming.ts talentBonus.
+const FARMING = farmingJson as unknown as FarmingData;
 
 /**
  * HoYoLAB Battle Chronicle (game record) API.
@@ -317,6 +329,26 @@ export async function fetchCharacterDetails(
 
   return (data.list ?? []).map((raw) => {
     const weapon = normalizeWeapon(raw.weapon);
+
+    // Talents come back constellation-boosted; subtract the +3s to get base
+    // levels (combat talents in order: [Normal, Skill, Burst]; only Skill/Burst
+    // are ever boosted). Clamp to ≥1 so we never go below a real level.
+    const talents = (raw.skills ?? [])
+      .filter((skill) => skill.is_unlock)
+      .map((skill) => ({
+        id: skill.skill_id,
+        type: skill.skill_type,
+        name: skill.name,
+        level: skill.level,
+      }));
+    const bonus = talentBonus(
+      findFarmingCharacter(FARMING, raw.base?.name ?? "")?.talentBoosts,
+      raw.base?.actived_constellation_num ?? 0,
+    );
+    const combat = talents.filter((t) => t.type === 1);
+    if (combat[1]) combat[1].level = Math.max(1, combat[1].level - bonus.skill);
+    if (combat[2]) combat[2].level = Math.max(1, combat[2].level - bonus.burst);
+
     return {
       ...normalizeCharacter({ ...raw.base, weapon: raw.weapon }),
       image: raw.base.image ?? null,
@@ -366,14 +398,7 @@ export async function fetchCharacterDetails(
         name: constellation.name,
         activated: constellation.is_actived,
       })),
-      talents: (raw.skills ?? [])
-        .filter((skill) => skill.is_unlock)
-        .map((skill) => ({
-          id: skill.skill_id,
-          type: skill.skill_type,
-          name: skill.name,
-          level: skill.level,
-        })),
+      talents,
       stats: (raw.selected_properties ?? []).map((property) => ({
         name: propertyName(property.property_type),
         base: property.base ?? "",

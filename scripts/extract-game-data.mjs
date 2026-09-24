@@ -119,6 +119,28 @@ for (const name of names) {
     continue;
   }
 
+  // Constellations (fetched once; reused for talent-boost detection + guides).
+  let consRaw = null;
+  try {
+    consRaw = db.constellations(character.name);
+  } catch {
+    // some entries (e.g. Traveler variants) may lack constellations
+  }
+
+  // Which combat talent each of C3/C5 boosts by +3 (Genshin only ever boosts the
+  // Elemental Skill or Burst, never the Normal Attack). Detected by matching the
+  // talent's name inside the constellation description.
+  const detectBoost = (desc) => {
+    if (!desc) return null;
+    if (talent.combat2?.name && desc.includes(talent.combat2.name)) return "skill";
+    if (talent.combat3?.name && desc.includes(talent.combat3.name)) return "burst";
+    return null;
+  };
+  const talentBoosts = {
+    c3: detectBoost(consRaw?.c3?.description),
+    c5: detectBoost(consRaw?.c5?.description),
+  };
+
   const costItems = (levels) =>
     Object.fromEntries(
       Object.entries(levels).map(([key, items]) => [
@@ -186,28 +208,23 @@ for (const name of names) {
     weaponType: character.weaponText ?? null,
     icon: character.images?.filename_icon ?? null,
     ...summary,
+    talentBoosts,
     talentCosts: costItems(talent.costs),
     ascensionCosts: costItems(character.costs),
   };
 
   // Reference guide data: skills + passives + constellations (from genshin-db).
-  let constellations = [];
-  try {
-    const cons = db.constellations(character.name);
-    constellations = ["c1", "c2", "c3", "c4", "c5", "c6"]
-      .map((k, index) =>
-        cons?.[k]?.name
-          ? {
-              level: index + 1,
-              name: cons[k].name,
-              description: cons[k].description ?? "",
-            }
-          : null,
-      )
-      .filter(Boolean);
-  } catch {
-    // some entries (e.g. Traveler variants) may lack constellations
-  }
+  const constellations = ["c1", "c2", "c3", "c4", "c5", "c6"]
+    .map((k, index) =>
+      consRaw?.[k]?.name
+        ? {
+            level: index + 1,
+            name: consRaw[k].name,
+            description: consRaw[k].description ?? "",
+          }
+        : null,
+    )
+    .filter(Boolean);
 
   guides[key] = {
     name: character.name,
