@@ -125,6 +125,15 @@ async function main() {
     await sleep(DELAY_MS);
   }
 
+  // Don't clobber a good baseline with a mostly-empty one (e.g. the API
+  // rate-limited or blocked this machine/CI runner part way through).
+  if (ok < ids.length / 2) {
+    console.error(
+      `\nOnly ${ok}/${ids.length} characters returned data (${failed} failed) — keeping existing consensus.json.`,
+    );
+    process.exit(1);
+  }
+
   const payload = {
     extractedAt: new Date().toISOString(),
     characterCount: Object.keys(out).length,
