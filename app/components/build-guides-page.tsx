@@ -99,7 +99,10 @@ function GuideDetail({
         { label: "Boss drop", name: farming.boss },
         { label: "Local specialty", name: farming.specialty },
         { label: "Common", name: farming.common },
-        { label: "Talent book", name: farming.book },
+        // One chip per series (the Traveler rotates three).
+        ...(farming.books?.length
+          ? farming.books.map((book) => ({ label: "Talent book", name: book.name }))
+          : [{ label: "Talent book", name: farming.book }]),
         { label: "Weekly boss", name: farming.weekly },
       ].filter((m) => m.name)
     : [];
@@ -227,7 +230,7 @@ function GuideDetail({
                 {matChips.map((mat) => {
                   const icon = materials?.[mat.name as string]?.icon;
                   return (
-                    <span className="gw-mat" key={mat.label} title={mat.label}>
+                    <span className="gw-mat" key={`${mat.label}:${mat.name}`} title={mat.label}>
                       {icon && (
                         <Image
                           src={farmIconUrl(icon) as string}

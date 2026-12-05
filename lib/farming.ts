@@ -16,6 +16,10 @@ export type FarmingCharacter = {
   book: string | null;
   bookDays: string[] | null;
   bookDomain: string | null;
+  /** Every talent-book series used, by its 2★ "Teachings of" name. One for
+   *  most characters; the Traveler rotates three. `book`/`bookDays` above are
+   *  the first series / the union of all days. */
+  books?: { name: string; days: string[] | null; domain: string | null }[];
   weekly: string | null;
   weeklyBoss: string | null;
   weeklyBossIcon: string | null;
@@ -108,11 +112,24 @@ export function loadFarmingData(): Promise<FarmingData | null> {
   return dataPromise;
 }
 
+const TRAVELER_NAMES = new Set(["traveler", "aether", "lumine"]);
+
+/**
+ * Find a character's farming entry by name. The Traveler is stored per element
+ * ("Traveler (Geo)" → key "travelergeo"), so HoYoLAB's plain "Traveler" needs
+ * the character's current element to resolve; without one it returns null
+ * rather than guessing an element.
+ */
 export function findFarmingCharacter(
   data: FarmingData,
   characterName: string,
+  element?: string | null,
 ): FarmingCharacter | null {
   const wanted = normalize(characterName);
+  if (TRAVELER_NAMES.has(wanted))
+    return element
+      ? (data.characters[`traveler${normalize(element)}`] ?? null)
+      : null;
   const direct = data.characters[wanted];
   if (direct) return direct;
   for (const [key, value] of Object.entries(data.characters)) {
@@ -314,27 +331,29 @@ export function buildFarmingPlan(
   today: string = day,
   owned?: Record<string, number>,
 ): FarmingPlan {
-  const characters: CharacterPlan[] = entries.map((entry) => ({
-    ...entry,
-    remaining: remainingMaterials(
+  const characters: CharacterPlan[] = entries.map((entry) => {
+    const remaining = remainingMaterials(
       entry.farming,
       materials,
       entry.currentLevel,
       entry.currentTalents,
       entry.targets,
       owned,
-    ),
-    formableToday: entry.farming.bookDays?.includes(today) ?? false,
-  }));
+    );
+    // Days come from the books still owed, so a multi-series character (the
+    // Traveler) is only "formable" when one of the series it still needs drops.
+    const owedBooks = remaining.filter((item) => item.kind === "book");
+    const formableToday = owedBooks.length
+      ? owedBooks.some((item) => materials[item.name]?.days?.includes(today))
+      : (entry.farming.bookDays?.includes(today) ?? false);
+    return { ...entry, remaining, formableToday };
+  });
 
   let totalMora = 0;
   const domains = new Map<string, DomainPlan>();
   const bosses = new Map<string, BossPlan>();
 
   for (const plan of characters) {
-    const bookTotal = plan.remaining
-      .filter((item) => item.kind === "book")
-      .reduce((sum, item) => sum + item.count, 0);
     const weeklyTotal = plan.remaining
       .filter((item) => item.kind === "weekly")
       .reduce((sum, item) => sum + item.count, 0);
@@ -343,14 +362,30 @@ export function buildFarmingPlan(
       if (item.kind === "mora") totalMora += item.count;
     }
 
-    // Group by physical domain location; only count series that drop on `day`.
-    const dropsToday = plan.farming.bookDays?.includes(day) ?? false;
-    if (plan.farming.book && bookTotal > 0 && dropsToday) {
-      const domain = domainForBook(plan.farming.book);
+    // Split the owed books by series (most characters have one; the Traveler
+    // rotates three), then group each series by physical domain location —
+    // only series that drop on `day` count.
+    const owedBySeries = new Map<string, RemainingItem[]>();
+    for (const item of plan.remaining) {
+      if (item.kind !== "book") continue;
+      const name = bookSeries(item.name);
+      owedBySeries.set(name, [...(owedBySeries.get(name) ?? []), item]);
+    }
+    for (const [seriesName, items] of owedBySeries) {
+      const seriesDays =
+        items
+          .map((item) => materials[item.name]?.days)
+          .find((days) => days?.length) ?? [];
+      if (!seriesDays.includes(day)) continue;
+      const bookTotal = items.reduce((sum, item) => sum + item.count, 0);
+      const domain = domainForBook(seriesName);
       const key =
         domain?.location ??
-        plan.farming.bookDomain?.replace(/^Domain of \w+: /, "") ??
-        plan.farming.book;
+        items
+          .map((item) => materials[item.name]?.domain)
+          .find(Boolean)
+          ?.replace(/^Domain of \w+: /, "") ??
+        seriesName;
       const group =
         domains.get(key) ??
         {
@@ -363,17 +398,15 @@ export function buildFarmingPlan(
         };
       group.total += bookTotal;
 
-      // Each character needs exactly one book series — merge its per-tier
-      // book items into that series and record the character as a contributor.
-      const seriesName = bookSeries(plan.farming.book);
+      // Merge this character's per-tier items into the series and record the
+      // character as a contributor.
       let series = group.series.find((s) => s.name === seriesName);
       if (!series) {
         series = { name: seriesName, items: [], total: 0, contributors: [] };
         group.series.push(series);
       }
       series.total += bookTotal;
-      for (const item of plan.remaining) {
-        if (item.kind !== "book") continue;
+      for (const item of items) {
         const existing = series.items.find((i) => i.name === item.name);
         if (existing) existing.count += item.count;
         else
@@ -390,7 +423,7 @@ export function buildFarmingPlan(
         count: bookTotal,
       });
 
-      for (const dd of plan.farming.bookDays ?? [])
+      for (const dd of seriesDays)
         if (!group.days.includes(dd)) group.days.push(dd);
       domains.set(key, group);
     }

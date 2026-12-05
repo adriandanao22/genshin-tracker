@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import {
+  findFarmingCharacter,
   loadFarmingData,
   iconUrl,
   type FarmingData,
@@ -37,6 +38,7 @@ function materialsForCharacter(fc: FarmingCharacter | undefined): string[] {
     for (const it of items) out.add(it.name);
   for (const items of Object.values(fc.talentCosts ?? {}))
     for (const it of items) out.add(it.name);
+  for (const book of fc.books ?? []) out.add(book.name);
   for (const n of [fc.book, fc.weekly, fc.boss, fc.specialty, fc.common, fc.gem])
     if (n) out.add(n);
   return [...out];
@@ -89,23 +91,25 @@ export function InventoryPage({
 
   // Names needed by the active comp's members, and by all tracked characters —
   // used to prioritize what you actually farm for. farming.json is keyed by
-  // slug, so look characters up by their normalized display name instead.
+  // slug, so look characters up by display name (+ element for the Traveler).
   const { compNeeded, trackedNeeded } = useMemo(() => {
     const comp = new Set<string>();
     const tracked = new Set<string>();
     if (data) {
-      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const charByName = new Map(
-        Object.values(data.characters).map((c) => [norm(c.name), c]),
+      // Roster element per name — needed to resolve the Traveler, whose
+      // farming entry is per element.
+      const elementByName = new Map(
+        (roster ?? []).map((c) => [c.name, c.element]),
       );
+      const lookup = (name: string) =>
+        findFarmingCharacter(data, name, elementByName.get(name)) ?? undefined;
       const nameById = new Map((roster ?? []).map((c) => [c.id, c.name]));
       for (const m of activeComp?.members ?? [])
-        for (const n of materialsForCharacter(charByName.get(norm(m.name))))
-          comp.add(n);
+        for (const n of materialsForCharacter(lookup(m.name))) comp.add(n);
       for (const id of priorityIds) {
         const charName = nameById.get(id);
         if (charName)
-          for (const n of materialsForCharacter(charByName.get(norm(charName))))
+          for (const n of materialsForCharacter(lookup(charName)))
             tracked.add(n);
       }
     }

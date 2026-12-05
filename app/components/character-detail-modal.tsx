@@ -10,6 +10,7 @@ import {
   type PieceGrade,
 } from "@/lib/artifact-grade";
 import {
+  bookSeries,
   findFarmingCharacter,
   formatCount,
   iconUrl,
@@ -534,7 +535,7 @@ export function CharacterDetailModal({
 
   /* ---------- Material math ---------- */
   const farmingCharacter =
-    farmingData && detail ? findFarmingCharacter(farmingData, detail.name) : null;
+    farmingData && detail ? findFarmingCharacter(farmingData, detail.name, detail.element) : null;
   // Constellation +3 talent boosts (C3/C5) — free, capped at 13 in-game.
   const consBonus = talentBonus(
     farmingCharacter?.talentBoosts,
@@ -1541,15 +1542,27 @@ export function CharacterDetailModal({
                       )}
                       {farmingCharacter?.bookDays && remaining.length > 0 && (
                         <p className="guide-footnote">
-                          {domainForBook(farmingCharacter.book)?.location ??
-                            farmingCharacter.bookDomain?.replace(
-                              /^Domain of \w+: /,
-                              "",
-                            )}{" "}
-                          ·{" "}
-                          {farmingCharacter.bookDays
-                            .map((day) => day.slice(0, 3))
-                            .join(" / ")}
+                          {(farmingCharacter.books?.length ?? 0) > 1
+                            ? // Multi-series (Traveler): each series + its days.
+                              farmingCharacter
+                                .books!.map(
+                                  (book) =>
+                                    `${bookSeries(book.name)} ${(book.days ?? [])
+                                      .filter((day) => day !== "Sunday")
+                                      .map((day) => day.slice(0, 3))
+                                      .join("/")}`,
+                                )
+                                .join(" · ")
+                            : `${
+                                domainForBook(farmingCharacter.book)?.location ??
+                                farmingCharacter.bookDomain?.replace(
+                                  /^Domain of \w+: /,
+                                  "",
+                                ) ??
+                                ""
+                              } · ${farmingCharacter.bookDays
+                                .map((day) => day.slice(0, 3))
+                                .join(" / ")}`}
                           {farmingCharacter.weeklyBoss
                             ? ` · Weekly: ${farmingCharacter.weeklyBoss}`
                             : ""}

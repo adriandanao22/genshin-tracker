@@ -342,7 +342,7 @@ export async function fetchCharacterDetails(
         level: skill.level,
       }));
     const bonus = talentBonus(
-      findFarmingCharacter(FARMING, raw.base?.name ?? "")?.talentBoosts,
+      findFarmingCharacter(FARMING, raw.base?.name ?? "", raw.base?.element)?.talentBoosts,
       raw.base?.actived_constellation_num ?? 0,
     );
     const combat = talents.filter((t) => t.type === 1);

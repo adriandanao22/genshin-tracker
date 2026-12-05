@@ -49,6 +49,9 @@ function classify(name, info) {
   if (info.typeText.includes("Weapon Ascension Material") && info.domain)
     return "weaponAscension";
   if (info.typeText.includes("Enhancement Material")) return "common";
+  // One-off quest rewards (e.g. Pyro Traveler's "The Cornerstone of Stars and
+  // Flames") — not farmable, so never a boss drop.
+  if (info.sources.some((source) => /\bquests?\b/i.test(source))) return "other";
   if (info.sources.some((source) => source.includes("Challenge Reward")))
     return "weekly";
   return "boss";
@@ -107,24 +110,51 @@ function cachedInfo(name) {
   return materialCache.get(name);
 }
 
+// One job per farming entry. Regular characters map 1:1; the Traveler becomes
+// one entry per element ("Traveler (Geo)", ...): ascension costs are shared
+// (Aether and Lumine are identical), while talents, book series and C3/C5
+// boosts differ per element. The app resolves HoYoLAB's "Traveler" + element
+// to these keys (see findFarmingCharacter).
+const jobs = [];
 for (const name of names) {
-  if (name === "Aether" || name === "Lumine") {
-    skipped.push(name);
-    continue;
-  }
+  if (name === "Aether" || name === "Lumine") continue; // handled below
   const character = db.characters(name);
-  const talent = db.talents(name);
+  jobs.push({
+    character,
+    talent: db.talents(name),
+    consName: character?.name ?? name,
+    name: character?.name ?? name,
+    element: character?.elementText ?? null,
+    traveler: false,
+  });
+}
+const travelerBase = db.characters("Aether");
+for (const name of db
+  .talents("names", { matchCategories: true })
+  .filter((n) => /^Traveler \(\w+\)$/.test(n))) {
+  jobs.push({
+    character: travelerBase,
+    talent: db.talents(name),
+    consName: name,
+    name,
+    element: name.match(/\((\w+)\)/)[1],
+    traveler: true,
+  });
+}
+
+for (const job of jobs) {
+  const { character, talent } = job;
   if (!character?.costs || !talent?.costs) {
-    skipped.push(name);
+    skipped.push(job.name);
     continue;
   }
 
   // Constellations (fetched once; reused for talent-boost detection + guides).
   let consRaw = null;
   try {
-    consRaw = db.constellations(character.name);
+    consRaw = db.constellations(job.consName);
   } catch {
-    // some entries (e.g. Traveler variants) may lack constellations
+    // some entries may lack constellations
   }
 
   // Which combat talent each of C3/C5 boosts by +3 (Genshin only ever boosts the
@@ -168,9 +198,22 @@ for (const name of names) {
     ...Object.values(talent.costs).flat(),
     ...Object.values(character.costs).flat(),
   ];
+  // Every distinct talent-book series this character uses (one for most; the
+  // Traveler rotates three, mixing tiers per level), named by its 2★
+  // "Teachings of" book.
+  const books = [];
   for (const item of allItems) {
     const info = cachedInfo(item.name);
     const kind = classify(item.name, info);
+    if (kind === "book") {
+      const series = item.name.replace(
+        /^(Teachings of|Guide to|Philosophies of)\s+/i,
+        "",
+      );
+      const name = `Teachings of ${series}`;
+      if (!books.some((b) => b.name === name))
+        books.push({ name, days: info.days, domain: info.domain });
+    }
     if (kind === "book" && !summary.book && info?.rarity === 2) {
       summary.book = item.name;
       summary.bookDays = info.days;
@@ -192,8 +235,14 @@ for (const name of names) {
     }
   }
 
-  const key = normalize(character.name);
-  if (character.id)
+  // Multi-series characters can farm on any day one of their books drops.
+  if (books.length > 1)
+    summary.bookDays = [...new Set(books.flatMap((b) => b.days ?? []))];
+
+  const key = normalize(job.name);
+  // Enka avatar ids: the Traveler's element isn't in the avatar id, so it is
+  // left out of this map (UID mode doesn't resolve the Traveler yet).
+  if (character.id && !job.traveler)
     characterIdToName[character.id] = {
       name: character.name,
       element: character.elementText ?? null,
@@ -201,13 +250,14 @@ for (const name of names) {
       icon: character.images?.filename_icon ?? null,
     };
   characters[key] = {
-    name: character.name,
+    name: job.name,
     rarity: character.rarity,
-    element: character.elementText,
+    element: job.element,
     region: character.region ?? null,
     weaponType: character.weaponText ?? null,
     icon: character.images?.filename_icon ?? null,
     ...summary,
+    books,
     talentBoosts,
     talentCosts: costItems(talent.costs),
     ascensionCosts: costItems(character.costs),
@@ -227,9 +277,9 @@ for (const name of names) {
     .filter(Boolean);
 
   guides[key] = {
-    name: character.name,
+    name: job.name,
     rarity: character.rarity,
-    element: character.elementText,
+    element: job.element,
     region: character.region ?? null,
     weaponType: character.weaponText ?? null,
     icon: character.images?.filename_icon ?? null,
@@ -375,7 +425,11 @@ console.log(
 );
 console.log("Skipped:", skipped.join(", ") || "none");
 const missing = Object.values(characters).filter(
-  (entry) => !entry.book || !entry.weekly || !entry.boss,
+  // The Traveler has no boss drop by design.
+  (entry) =>
+    !entry.book ||
+    !entry.weekly ||
+    (!entry.boss && !entry.name.startsWith("Traveler (")),
 );
 if (missing.length)
   console.log(

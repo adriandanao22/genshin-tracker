@@ -438,7 +438,7 @@ export function OverviewDashboard({
     const entries: PlanEntry[] = [];
     for (const character of roster) {
       if (!prioritySet.has(character.id)) continue;
-      const farming = findFarmingCharacter(data, character.name);
+      const farming = findFarmingCharacter(data, character.name, character.element);
       if (!farming) continue;
       const detail = details[character.id];
       const combat = detail?.talents.filter((t) => t.type === 1) ?? [];
